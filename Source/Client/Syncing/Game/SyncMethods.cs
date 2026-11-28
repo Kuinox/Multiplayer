@@ -713,7 +713,7 @@ namespace Multiplayer.Client
                     if (precept.ID < 0)
                         precept.ID = Find.UniqueIDsManager.GetNextPreceptID();
 
-                ideo.development.ideo = ideo;
+                if (ideo.development != null) ideo.development.ideo = ideo; // Null for a copy of a fixed ideo
                 ideo.style.ideo = ideo;
             }
         }

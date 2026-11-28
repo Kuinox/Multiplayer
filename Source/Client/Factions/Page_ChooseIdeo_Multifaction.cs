@@ -13,6 +13,9 @@ public class Page_ChooseIdeo_Multifaction : Page
 
     public Page_ChooseIdeoPreset pageChooseIdeo = new();
 
+    // Generates the preset as a fluid ideoligion (vanilla's fluid editor changes the game locally, so it can't be used)
+    public bool fluid;
+
     public override void DoWindowContents(Rect inRect)
     {
         DrawPageTitle(inRect);
@@ -47,6 +50,10 @@ public class Page_ChooseIdeo_Multifaction : Page
         Widgets.EndScrollView();
 
         DoBottomButtons(inRect);
+
+        var fluidRect = new Rect(inRect.center.x - 110f, inRect.yMax - BottomButSize.y + 4f, 220f, 30f);
+        Widgets.CheckboxLabeled(fluidRect, "MpFluidIdeoCheckbox".Translate(), ref fluid);
+        TooltipHandler.TipRegion(fluidRect, "MpFluidIdeoCheckboxDesc".Translate());
     }
 
     public override bool CanDoNext()
@@ -62,12 +69,13 @@ public class Page_ChooseIdeo_Multifaction : Page
 
     public IdeologyData GetIdeologyData()
     {
-        return new IdeologyData(pageChooseIdeo.selectedIdeo, pageChooseIdeo.selectedStructure, pageChooseIdeo.selectedStyles);
+        return new IdeologyData(pageChooseIdeo.selectedIdeo, pageChooseIdeo.selectedStructure, pageChooseIdeo.selectedStyles, fluid);
     }
 }
 
 public record IdeologyData(
     IdeoPresetDef SelectedIdeo = null,
     MemeDef SelectedStructure = null,
-    List<StyleCategoryDef> SelectedStyles = null
+    List<StyleCategoryDef> SelectedStyles = null,
+    bool Fluid = false
 ) : ISyncSimple;
