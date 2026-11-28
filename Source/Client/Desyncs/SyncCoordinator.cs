@@ -192,11 +192,11 @@ namespace Multiplayer.Client
         /// <summary>
         /// Adds the hash of the map's pawn floats (see <see cref="Desyncs.PawnFloatState"/>) after a map tick
         /// </summary>
-        public void TryAddMapFloatState(Map map, int mapTicks)
+        public void TryAddMapFloatState(Map map, int mapTicks, int floatHash)
         {
             if (!ShouldCollect) return;
             var state = OpinionInBuilding.GetMapState(map.uniqueID);
-            state.floatStateHashes.Add(Desyncs.PawnFloatState.Hash(map));
+            state.floatStateHashes.Add(floatHash);
             state.mapTicks.Add(mapTicks);
         }
 

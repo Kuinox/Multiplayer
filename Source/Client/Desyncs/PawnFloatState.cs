@@ -9,8 +9,8 @@ namespace Multiplayer.Client.Desyncs;
 
 // Floats that drift silently: a tiny difference in a need or a hediff severity changes nothing until it crosses a
 // threshold (mood >= 0.5 for random inspirations...), hours later, far from its cause. The random state can't see it.
-// - Hash(map) goes into the sync opinion every map tick, so the first tick where the floats differ is a desync of its
-//   own ("Pawn floats drifted"), close to the cause.
+// - The hash Record(map) returns goes into the sync opinion every map tick, so the first tick where the floats differ
+//   is a desync of its own ("Pawn floats drifted"), close to the cause.
 // - Record(map) keeps, for the last ChangeTicksKept map ticks, the hash and every value that changed that tick, and
 //   the raw values every SnapshotInterval map ticks. Both sides of a desync report write them at the same map ticks:
 //   the first tick whose hash differs, and the change lines at it, name the pawn, the need or hediff and its value.
@@ -29,6 +29,14 @@ public static class PawnFloatState
 
     private readonly record struct Change(Key key, bool hadOld, float old, bool hasNew, float value);
 
+    // One need or hediff value, in the order the pawns, needs and hediffs are iterated
+    private struct Entry
+    {
+        public int pawnId;
+        public Def def;
+        public float value;
+    }
+
     private class TickChanges
     {
         public int mapTicks;
@@ -45,35 +53,22 @@ public static class PawnFloatState
     private class MapRecord
     {
         public int lastMapTicks = int.MinValue;
-        public Dictionary<Key, float> previous = new();
-        public Dictionary<Key, float> current = new();
+        public List<Entry> previous = new();
+        public List<Entry> current = new();
         public readonly Queue<TickChanges> ticks = new();
         public readonly Queue<Snapshot> snapshots = new();
     }
 
     private static readonly ConditionalWeakTable<Map, MapRecord> records = new();
-    private static readonly Dictionary<string, int> tmpOccurrences = new();
+    private static readonly Dictionary<Key, float> tmpOld = new();
+    private static readonly Dictionary<Key, float> tmpNew = new();
+    private static readonly Dictionary<(int, Def), int> tmpOccurrences = new();
 
-    public static int Hash(Map map)
-    {
-        int hash = map.uniqueID;
-        foreach (var pawn in map.mapPawns.pawnsSpawned)
-        {
-            hash = Gen.HashCombineInt(hash, pawn.thingIDNumber);
-
-            if (pawn.needs?.needs is { } needs)
-                foreach (var need in needs)
-                    hash = Gen.HashCombineInt(Gen.HashCombineInt(hash, need.def.shortHash), FloatBits(need.curLevelInt));
-
-            if (pawn.health?.hediffSet?.hediffs is { } hediffs)
-                foreach (var hediff in hediffs)
-                    hash = Gen.HashCombineInt(Gen.HashCombineInt(hash, hediff.def.shortHash), FloatBits(hediff.severityInt));
-        }
-
-        return hash;
-    }
-
-    public static void Record(Map map, int mapTicks)
+    /// Records the map's values after a map tick and returns their hash.
+    /// Runs every map tick on every client, and the slowest client's frame time sets everyone's TPS, so the usual
+    /// tick costs a walk over the values and no allocation: values are compared by position with the previous
+    /// tick, and only a tick where a pawn, need or hediff came or went is diffed by key.
+    public static int Record(Map map, int mapTicks)
     {
         var record = records.GetValue(map, _ => new MapRecord());
 
@@ -87,52 +82,99 @@ public static class PawnFloatState
 
         var current = record.current;
         current.Clear();
+        int hash = map.uniqueID;
         foreach (var pawn in map.mapPawns.pawnsSpawned)
         {
+            int id = pawn.thingIDNumber;
+            hash = Gen.HashCombineInt(hash, id);
+
             if (pawn.needs?.needs is { } needs)
                 foreach (var need in needs)
-                    current[new Key(pawn.thingIDNumber, need.def.defName, 0)] = need.curLevelInt;
+                {
+                    hash = Gen.HashCombineInt(Gen.HashCombineInt(hash, need.def.shortHash), FloatBits(need.curLevelInt));
+                    current.Add(new Entry { pawnId = id, def = need.def, value = need.curLevelInt });
+                }
 
             if (pawn.health?.hediffSet?.hediffs is { } hediffs)
-            {
-                tmpOccurrences.Clear();
                 foreach (var hediff in hediffs)
                 {
-                    var name = hediff.def.defName;
-                    tmpOccurrences.TryGetValue(name, out var occurrence);
-                    tmpOccurrences[name] = occurrence + 1;
-                    current[new Key(pawn.thingIDNumber, name, occurrence)] = hediff.severityInt;
+                    hash = Gen.HashCombineInt(Gen.HashCombineInt(hash, hediff.def.shortHash), FloatBits(hediff.severityInt));
+                    current.Add(new Entry { pawnId = id, def = hediff.def, value = hediff.severityInt });
                 }
-            }
         }
 
         // Right after a (re)load everything would show up as added: the snapshots carry the values instead
         List<Change> changes = null;
-        if (record.lastMapTicks != int.MinValue && record.previous.Count > 0)
+        var previous = record.previous;
+        if (record.lastMapTicks != int.MinValue && previous.Count > 0)
         {
-            foreach (var (key, value) in current)
-                if (!record.previous.TryGetValue(key, out var old))
-                    (changes ??= new()).Add(new Change(key, false, 0, true, value));
-                else if (FloatBits(old) != FloatBits(value))
-                    (changes ??= new()).Add(new Change(key, true, old, true, value));
+            bool sameLayout = previous.Count == current.Count;
+            for (int i = 0; sameLayout && i < current.Count; i++)
+                sameLayout = previous[i].pawnId == current[i].pawnId && previous[i].def == current[i].def;
 
-            foreach (var (key, old) in record.previous)
-                if (!current.ContainsKey(key))
-                    (changes ??= new()).Add(new Change(key, true, old, false, 0));
+            if (sameLayout)
+            {
+                for (int i = 0; i < current.Count; i++)
+                    if (FloatBits(previous[i].value) != FloatBits(current[i].value))
+                    {
+                        var key = KeyAt(current, i);
+                        (changes ??= new()).Add(new Change(key, true, previous[i].value, true, current[i].value));
+                    }
+            }
+            else
+            {
+                ToKeyed(previous, tmpOld);
+                ToKeyed(current, tmpNew);
+
+                foreach (var (key, value) in tmpNew)
+                    if (!tmpOld.TryGetValue(key, out var old))
+                        (changes ??= new()).Add(new Change(key, false, 0, true, value));
+                    else if (FloatBits(old) != FloatBits(value))
+                        (changes ??= new()).Add(new Change(key, true, old, true, value));
+
+                foreach (var (key, old) in tmpOld)
+                    if (!tmpNew.ContainsKey(key))
+                        (changes ??= new()).Add(new Change(key, true, old, false, 0));
+            }
         }
 
-        record.ticks.Enqueue(new TickChanges { mapTicks = mapTicks, hash = Hash(map), changes = changes });
+        record.ticks.Enqueue(new TickChanges { mapTicks = mapTicks, hash = hash, changes = changes });
         while (record.ticks.Count > ChangeTicksKept) record.ticks.Dequeue();
 
         if (mapTicks % SnapshotInterval == 0)
         {
+            ToKeyed(current, tmpNew);
             record.snapshots.Enqueue(new Snapshot
-                { mapTicks = mapTicks, values = current.Select(kv => (kv.Key, kv.Value)).ToList() });
+                { mapTicks = mapTicks, values = tmpNew.Select(kv => (kv.Key, kv.Value)).ToList() });
             while (record.snapshots.Count > SnapshotsKept) record.snapshots.Dequeue();
         }
 
-        (record.previous, record.current) = (current, record.previous);
+        (record.previous, record.current) = (current, previous);
         record.lastMapTicks = mapTicks;
+        return hash;
+    }
+
+    // The key of entry i: its occurrence counts the earlier entries of the same pawn and def (they're contiguous
+    // per pawn)
+    private static Key KeyAt(List<Entry> entries, int i)
+    {
+        var e = entries[i];
+        int occurrence = 0;
+        for (int j = i - 1; j >= 0 && entries[j].pawnId == e.pawnId; j--)
+            if (entries[j].def == e.def) occurrence++;
+        return new Key(e.pawnId, e.def.defName, occurrence);
+    }
+
+    private static void ToKeyed(List<Entry> entries, Dictionary<Key, float> into)
+    {
+        into.Clear();
+        tmpOccurrences.Clear();
+        foreach (var e in entries)
+        {
+            tmpOccurrences.TryGetValue((e.pawnId, e.def), out var occurrence);
+            tmpOccurrences[(e.pawnId, e.def)] = occurrence + 1;
+            into[new Key(e.pawnId, e.def.defName, occurrence)] = e.value;
+        }
     }
 
     // Diffable between local and host:
