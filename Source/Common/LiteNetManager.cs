@@ -44,11 +44,13 @@ namespace Multiplayer.Common
 
             NetManager CreateNetManager(bool ipv6)
             {
-                return new NetManager(new MpServerNetListener(server, false))
+                var manager = new NetManager(new MpServerNetListener(server, false))
                 {
                     EnableStatistics = true,
                     IPv6Enabled = ipv6
                 };
+                LiteNetConnection.Configure(manager);
+                return manager;
             }
         }
 
@@ -118,6 +120,7 @@ namespace Multiplayer.Common
                 EnableStatistics = true,
                 IPv6Enabled = false
             };
+            LiteNetConnection.Configure(lanManager);
             if (!lanManager.Start(addr, IPAddress.IPv6Any, 0)) return null;
             return new LiteNetLanManager(lanManager, addr);
         }

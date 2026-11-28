@@ -34,6 +34,7 @@ namespace Multiplayer.Client.Networking
                 ReconnectDelay = 300,
                 MaxConnectAttempts = 8
             };
+            Configure(netClient);
             netClient.Start();
             var peer = netClient.Connect(address, port, "");
             var conn = new ClientLiteNetConnection(peer, netClient);

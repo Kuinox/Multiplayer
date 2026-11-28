@@ -70,6 +70,11 @@ namespace Multiplayer.Common
         // We can send a single packet up to MaxSinglePacketSize but when specifically sending a fragmented packet,
         // use smaller sizes so that we have more control over them.
         public const int MaxFragmentPacketSize = 1024;
+        // Largest fragment a receiver accepts. Senders may use more than MaxFragmentPacketSize (see FragmentSize).
+        public const int MaxFragmentReceiveSize = 2048;
+
+        /// Size of each raw fragment SendFragmented sends, header included.
+        protected virtual int FragmentSize => MaxFragmentPacketSize;
         // Max size of a packet that can be sent fragmented. It is not possible to send any packets larger than this.
         public const int MaxFragmentPacketTotalSize = 33_554_432;
 
@@ -85,15 +90,17 @@ namespace Multiplayer.Common
             if (State == ConnectionStateEnum.Disconnected)
                 return;
 
+            var fragmentPacketSize = Math.Min(FragmentSize, MaxFragmentReceiveSize);
+
             // +1 for Send metadata's overhead
-            if (message.Length + 1 <= MaxFragmentPacketSize)
+            if (message.Length + 1 <= fragmentPacketSize)
             {
                 Send(id, message);
                 return;
             }
 
             // every packet has an additional 2 bytes of overhead
-            const int maxFragmentSize = MaxFragmentPacketSize - 2;
+            var maxFragmentSize = fragmentPacketSize - 2;
             // the first packet has an additional 6 bytes of overhead
             var totalLength = message.Length + 6;
             if (totalLength > MaxFragmentPacketTotalSize)
@@ -106,7 +113,7 @@ namespace Multiplayer.Common
             var fragParts = (totalLength + maxFragmentSize - 1) / maxFragmentSize;
             var fragId = sendFragId++;
             int read = 0;
-            var writer = new ByteWriter(MaxFragmentPacketSize);
+            var writer = new ByteWriter(fragmentPacketSize);
             while (read < message.Length)
             {
                 // 1st packet contains 6 bytes of extra metadata.
@@ -189,8 +196,8 @@ namespace Multiplayer.Common
         private void HandleReceiveFragment(ByteReader reader, Packets packetType, PacketHandlerInfo handler)
         {
             if (!handler.Fragment) throw new PacketReadException($"Packet {packetType} can't be fragmented");
-            if (reader.Left > MaxFragmentPacketSize)
-                throw new PacketReadException($"Packet fragment {packetType} too big {reader.Left}>{MaxFragmentPacketSize}");
+            if (reader.Left > MaxFragmentReceiveSize)
+                throw new PacketReadException($"Packet fragment {packetType} too big {reader.Left}>{MaxFragmentReceiveSize}");
 
             var fragId = reader.ReadByte();
             var fragIndex = fragments.FindIndex(frag => frag.Item1 == fragId);

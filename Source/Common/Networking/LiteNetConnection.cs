@@ -7,6 +7,19 @@ namespace Multiplayer.Common
     {
         public readonly NetPeer peer = peer;
 
+        // Fit each fragment in one LiteNetLib packet. A bigger one gets split by LiteNetLib again, which halves how
+        // much data fits in its 64-packet reliable window (the cap on bytes in flight per round trip).
+        protected override int FragmentSize => peer.GetMaxSinglePacketSize(DeliveryMethod.ReliableOrdered);
+
+        /// Settings shared by every NetManager carrying game traffic.
+        public static void Configure(NetManager manager)
+        {
+            // LiteNetLib's default of 5s drops players on flaky Wi-Fi after a short stall.
+            manager.DisconnectTimeout = 30_000;
+            // Start at a 1024 byte MTU and grow it up to 1432 when the path allows it.
+            manager.MtuDiscovery = true;
+        }
+
         protected override void SendRaw(byte[] raw, bool reliable)
         {
             if (peer.ConnectionState == ConnectionState.Connected)
