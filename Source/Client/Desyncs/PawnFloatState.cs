@@ -217,6 +217,7 @@ public static class PawnFloatState
             }
         }
 
+        sb.Append(TemperatureState.Dump());
         return sb.ToString();
     }
 

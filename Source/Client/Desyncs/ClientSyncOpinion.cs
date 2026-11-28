@@ -58,7 +58,7 @@ namespace Multiplayer.Client
                 int count = Math.Min(g.map1.floatStateHashes.Count, g.map2.floatStateHashes.Count);
                 for (int i = 0; i < count; i++)
                     if (g.map1.floatStateHashes[i] != g.map2.floatStateHashes[i])
-                        return $"Pawn floats (needs, hediff severities) drifted on map {g.map1.mapId} at map tick " +
+                        return $"Pawn floats (needs, hediff severities) or temperatures (rooms, outdoor cache) drifted on map {g.map1.mapId} at map tick " +
                                $"{(i < local.mapTicks.Count ? local.mapTicks[i].ToString() : "?")}, see *_pawn_floats.txt";
             }
 
