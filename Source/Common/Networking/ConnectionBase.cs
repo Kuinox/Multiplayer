@@ -75,6 +75,8 @@ namespace Multiplayer.Common
 
         /// Size of each raw fragment SendFragmented sends, header included.
         protected virtual int FragmentSize => MaxFragmentPacketSize;
+        /// Largest fragment this connection accepts. Both ends of a connection use the same transport.
+        protected virtual int FragmentReceiveLimit => MaxFragmentReceiveSize;
         // Max size of a packet that can be sent fragmented. It is not possible to send any packets larger than this.
         public const int MaxFragmentPacketTotalSize = 33_554_432;
 
@@ -90,7 +92,7 @@ namespace Multiplayer.Common
             if (State == ConnectionStateEnum.Disconnected)
                 return;
 
-            var fragmentPacketSize = Math.Min(FragmentSize, MaxFragmentReceiveSize);
+            var fragmentPacketSize = Math.Min(FragmentSize, FragmentReceiveLimit);
 
             // +1 for Send metadata's overhead
             if (message.Length + 1 <= fragmentPacketSize)
@@ -196,8 +198,8 @@ namespace Multiplayer.Common
         private void HandleReceiveFragment(ByteReader reader, Packets packetType, PacketHandlerInfo handler)
         {
             if (!handler.Fragment) throw new PacketReadException($"Packet {packetType} can't be fragmented");
-            if (reader.Left > MaxFragmentReceiveSize)
-                throw new PacketReadException($"Packet fragment {packetType} too big {reader.Left}>{MaxFragmentReceiveSize}");
+            if (reader.Left > FragmentReceiveLimit)
+                throw new PacketReadException($"Packet fragment {packetType} too big {reader.Left}>{FragmentReceiveLimit}");
 
             var fragId = reader.ReadByte();
             var fragIndex = fragments.FindIndex(frag => frag.Item1 == fragId);

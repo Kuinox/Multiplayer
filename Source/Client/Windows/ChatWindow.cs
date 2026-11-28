@@ -375,8 +375,14 @@ namespace Multiplayer.Client
 
             if (Multiplayer.Client is ClientLiteNetConnection conn)
             {
-                text.AppendLine("Client");
+                text.AppendLine("Client (LiteNet)");
                 text.AppendLine(conn.peer.Statistics.ToDebugString());
+                text.AppendLine();
+            }
+            else if (Multiplayer.Client is ClientTcpConnection tcp)
+            {
+                text.AppendLine("Client");
+                text.AppendLine(tcp.StatsString());
                 text.AppendLine();
             }
 

@@ -96,6 +96,12 @@ if (settings.direct) {
         return;
     }
     server.netManagers.Add(liteNet);
+
+    // Same ports over TCP, the preferred transport. Clients fall back to LiteNet without it.
+    if (TcpNetManager.Create(server, endpoints) is { } tcp)
+        server.netManagers.Add(tcp);
+    else
+        ServerLog.Error("Failed to listen for TCP, clients will connect over LiteNet (UDP)");
 }
 
 if (settings.lan)

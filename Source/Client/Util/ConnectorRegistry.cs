@@ -98,5 +98,5 @@ public class LiteNetConnector(string address, int port) : IConnector
     public string GetConnectionString() => $"{Prefix}:{address}:{port}";
 
     public (ConnectionBase, BaseConnectingWindow) Connect(string username) =>
-        (ClientLiteNetConnection.Connect(address, port, username), new ConnectingWindow(address, port));
+        (ClientTcpConnection.Connect(address, port, username), new ConnectingWindow(address, port));
 }

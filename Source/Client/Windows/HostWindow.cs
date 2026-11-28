@@ -489,6 +489,11 @@ namespace Multiplayer.Client
                 var liteNet = StartLiteNetManager(localServer, settings);
                 if (liteNet == null) success = false;
                 else localServer.netManagers.Add(liteNet);
+
+                // Same ports over TCP, the preferred transport. Clients fall back to LiteNet without it.
+                if (liteNet != null && settings.TryParseEndpoints(out var endpoints) == null &&
+                    TcpNetManager.Create(localServer, endpoints) is { } tcp)
+                    localServer.netManagers.Add(tcp);
             }
 
             if (settings.lan)
