@@ -30,7 +30,13 @@ namespace Multiplayer.Client
     {
         static bool Prefix(TileTemperaturesComp __instance, PlanetTile tile, ref TileTemperaturesComp.CachedTileTemperatureData __result)
         {
-            if (Multiplayer.InInterface && __instance != Multiplayer.WorldComp.uiTemperatures)
+            if (Multiplayer.Client == null || __instance == Multiplayer.WorldComp.uiTemperatures) return true;
+
+            // Outside the simulation but not InInterface: a long event (saving...) while Root.Update still runs,
+            // e.g. a sound sustainer reading the outdoor temperature. Reading an existing entry is harmless, but
+            // creating one (after WorldComponentTick evicted it) puts it in usedSlots and sets its refresh tick on
+            // this client only: the eviction order and the cached outdoor temperature then differ (Desync-186).
+            if (Multiplayer.InInterface || OutsideSimulation && !HasEntry(__instance, tile))
             {
                 __result = Multiplayer.WorldComp.uiTemperatures.RetrieveCachedData(tile);
                 return false;
@@ -38,6 +44,17 @@ namespace Multiplayer.Client
 
             return true;
         }
+
+        // Loading and reloading fill the cache on every client alike, so they keep the simulation's cache
+        static bool OutsideSimulation =>
+            Multiplayer.Client != null
+            && !Multiplayer.Ticking
+            && !Multiplayer.ExecutingCmds
+            && !Multiplayer.reloading
+            && Current.ProgramState == ProgramState.Playing;
+
+        static bool HasEntry(TileTemperaturesComp comp, PlanetTile tile) =>
+            comp.cache.TryGetValue(tile.LayerDef, out var arr) && tile.tileId < arr.Length && arr[tile.tileId] != null;
     }
 
     [HarmonyPatch(typeof(TileTemperaturesComp), nameof(TileTemperaturesComp.WorldComponentTick))]

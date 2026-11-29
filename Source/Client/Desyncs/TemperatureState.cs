@@ -216,7 +216,7 @@ public static class TemperatureState
             if (!OutsideSimulation || Multiplayer.InInterface || __instance != Find.World?.tileTemperatures) return;
             if (__instance.cache.TryGetValue(tile.LayerDef, out var arr) && tile.tileId < arr.Length && arr[tile.tileId] != null)
                 return;
-            AddEvent(Current.Game.FindMap(tile), $"outdoor temperature cache entry created for tile {tile}");
+            AddEvent(Current.Game.FindMap(tile), $"outdoor temperature cache entry missing for tile {tile}, served from the UI cache (RetrieveCachedData_Patch)");
         }
     }
 
